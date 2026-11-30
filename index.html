@@ -233,9 +233,7 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
     } catch (err) {
       ch = null;
       setStatus('Nepřipojeno', false);
-      if (err.name !== 'NotFoundError') {
-        showWarn('Připojení se nezdařilo. Zkontroluj, že je modul zapnutý a není připojený k jinému telefonu.');
-      }
+      showWarn('Připojení se nezdařilo (' + err.name + ': ' + err.message + '). Zkontroluj, že je modul zapnutý a není připojený k jinému telefonu.');
     }
   }
 
