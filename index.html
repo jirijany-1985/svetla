@@ -76,6 +76,13 @@ input[type=range]::-moz-range-thumb{
   flex:1;aspect-ratio:1;max-width:52px;border-radius:50%;
   border:2px solid var(--line);padding:0
 }
+.demo{margin-top:36px;padding-top:24px;border-top:1px solid var(--line)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:22px}
+.modes button{
+  background:var(--panel);border:1.5px solid var(--line);border-radius:14px;
+  padding:14px 10px;font-weight:600;font-size:.95rem
+}
+.modes button[aria-pressed=true]{border-color:var(--c);box-shadow:0 0 0 1px var(--c) inset,0 0 22px -6px var(--c)}
 p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
 @media (prefers-reduced-motion:reduce){body{transition:none}}
 </style>
@@ -100,6 +107,13 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
 
   <div class="presets" id="presets"></div>
 
+  <section class="demo">
+    <div class="row"><label>Ukázka</label><output id="demoOut">vypnuto</output></div>
+    <div class="modes" id="modes"></div>
+    <div class="row"><label for="spd">Rychlost</label><output id="spdOut">40 %</output></div>
+    <input id="spd" type="range" min="0" max="100" value="40">
+  </section>
+
   <p class="hint">Po stisknutí „Připojit“ vyber v seznamu zařízení modul HMSoft (nebo podobný název).</p>
 </main>
 
@@ -112,7 +126,8 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
 
   let hue = 24, sat = 1, rgb = {r:255, g:102, b:0};
   let dev = null, ch = null, busy = false;
-  const dirty = {c:true, b:true};
+  const dirty = {c:true, b:true, m:null, v:false};
+  let curMode = 0;
   const enc = new TextEncoder();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -151,6 +166,7 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
   }
 
   function pickFromPointer(e) {
+    clearMode();
     const r = wheel.getBoundingClientRect();
     const dx = e.clientX - (r.left + r.width / 2);
     const dy = e.clientY - (r.top + r.height / 2);
@@ -177,7 +193,7 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
     b.addEventListener('click', () => {
       const n = parseInt(hex.slice(1), 16);
       const {h, s} = rgb2hsv(n >> 16, (n >> 8) & 255, n & 255);
-      hue = h; sat = s; render();
+      clearMode(); hue = h; sat = s; render();
     });
     $('presets').appendChild(b);
   });
@@ -193,6 +209,8 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
     if (!ch || busy) return;
     const msgs = [];
     if (dirty.c) { msgs.push(`C${rgb.r},${rgb.g},${rgb.b}\n`); dirty.c = false; }
+    if (dirty.m !== null) { msgs.unshift(`M${dirty.m}\n`); dirty.m = null; }
+    if (dirty.v) { msgs.push(`V${Math.round(spd.value)}\n`); dirty.v = false; }
     if (dirty.b) { msgs.push(`B${Math.round(bri.value * 2.55)}\n`); dirty.b = false; }
     if (!msgs.length) return;
     busy = true;
@@ -204,7 +222,8 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
         await sleep(30);
       }
     } catch (err) {
-      dirty.c = dirty.b = true;
+      if (curMode === 0) dirty.c = true;
+      dirty.b = true; dirty.m = curMode; dirty.v = true;
     }
     busy = false;
   }
@@ -230,7 +249,7 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
       const server = await dev.gatt.connect();
       const svc = await server.getPrimaryService(SVC);
       ch = await svc.getCharacteristic(CHR);
-      dirty.c = dirty.b = true;
+      dirty.c = dirty.b = false; dirty.m = null; dirty.v = false;   // po připojení nic neposílat, světlo zůstane, jak je
       setStatus('Připojeno: ' + (dev.name || 'modul'), true);
     } catch (err) {
       ch = null;
@@ -241,6 +260,30 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
       showWarn('Připojení se nezdařilo (' + why + '). Zkontroluj, že je modul zapnutý a není připojený k jinému telefonu.');
     }
   }
+
+  // --- ukázkové režimy (běží přímo v Nanu) ---
+  const modes = [[1, 'Duha sem a tam'], [2, 'Duhová vlna'], [3, 'Dýchání'], [4, 'Automatická show']];
+  const modesEl = $('modes'), spd = $('spd'), spdOut = $('spdOut'), demoOut = $('demoOut');
+  const modeBtns = modes.map(([id, name]) => {
+    const el = document.createElement('button');
+    el.type = 'button'; el.textContent = name; el.setAttribute('aria-pressed', 'false');
+    el.addEventListener('click', () => setMode(curMode === id ? 0 : id));
+    modesEl.appendChild(el);
+    return [id, el];
+  });
+  function showModeUI() {
+    modeBtns.forEach(([id, el]) => el.setAttribute('aria-pressed', String(id === curMode)));
+    const m = modes.find(x => x[0] === curMode);
+    demoOut.textContent = m ? m[1] : 'vypnuto';
+  }
+  function clearMode() { if (curMode) { curMode = 0; showModeUI(); } }
+  function setMode(id) {
+    curMode = id; showModeUI();
+    dirty.c = false; dirty.m = id; dirty.v = true;
+    // pro jistotu pošli ještě jednou (při animaci může Nano ztratit znak)
+    setTimeout(() => { if (curMode === id) dirty.m = id; }, 300);
+  }
+  spd.addEventListener('input', () => { spdOut.textContent = spd.value + ' %'; dirty.v = true; });
 
   btn.addEventListener('click', () => {
     if (dev && dev.gatt.connected) { dev.gatt.disconnect(); } else { connect(); }
