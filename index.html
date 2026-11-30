@@ -223,17 +223,22 @@ p.hint{color:var(--mute);font-size:.85rem;margin:28px 0 0}
     showWarn('');
     try {
       setStatus('Připojování…', false);
-      dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: [0xFFE0]});
+      const SVC = '0000ffe0-0000-1000-8000-00805f9b34fb';
+      const CHR = '0000ffe1-0000-1000-8000-00805f9b34fb';
+      dev = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: [SVC]});
       dev.addEventListener('gattserverdisconnected', onDisconnected);
       const server = await dev.gatt.connect();
-      const svc = await server.getPrimaryService(0xFFE0);
-      ch = await svc.getCharacteristic(0xFFE1);
+      const svc = await server.getPrimaryService(SVC);
+      ch = await svc.getCharacteristic(CHR);
       dirty.c = dirty.b = true;
       setStatus('Připojeno: ' + (dev.name || 'modul'), true);
     } catch (err) {
       ch = null;
       setStatus('Nepřipojeno', false);
-      showWarn('Připojení se nezdařilo (' + err.name + ': ' + err.message + '). Zkontroluj, že je modul zapnutý a není připojený k jinému telefonu.');
+      let why;
+      if (err && (err.name || err.message)) why = (err.name || '') + ': ' + (err.message || '');
+      else { try { why = typeof err === 'string' ? err : JSON.stringify(err); } catch (e) { why = String(err); } }
+      showWarn('Připojení se nezdařilo (' + why + '). Zkontroluj, že je modul zapnutý a není připojený k jinému telefonu.');
     }
   }
 
